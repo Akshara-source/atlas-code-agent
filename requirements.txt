@@ -1,0 +1,13 @@
+langchain-core~=1.9.1
+langchain~=1.4.9
+langchain-openai~=1.7.4
+langchain-anthropic~=1.9.0
+openai~=3.48.0
+langgraph~=1.2.20
+starlette~=1.10.0
+pydantic~=2.14.3
+python-dotenv~=1.2.4
+fastapi[standard]~=0.162.2
+uvicorn[standard]~=0.54.0
+opentelemetry-api<1.46  # 1.46 made get_logger() keyword-only; FastAPI 0.162 telemetry calls it positionally
+opentelemetry-sdk<1.46
