@@ -17,7 +17,7 @@ from langchain_core.callbacks import get_usage_metadata_callback
 from app.agent_handler import (estimate_cost, extract_last_assistant, history_plus_question, log_feedback,
                                log_question, sum_token_usage, token_breakdown)
 from app.code_access import can_access_snapshot
-from app.codeagent import build_agent, final_answer
+from app.codeagent import build_agent, choose_model, final_answer
 from app.models import AskRequest, AskResponse, FeedbackRequest
 from pathlib import Path
 from fastapi.responses import FileResponse
@@ -62,17 +62,21 @@ async def ask(req: AskRequest) -> AskResponse:
     if len(req.question.strip()) > int(os.getenv("MAX_QUESTION_LENGTH", 5000)):
         raise HTTPException(status_code=400, detail="Question too long")
  
-    agent, state = build_agent()
     messages = history_plus_question(req.history, req.question)
 
  
     usage_cb = None
     final_msgs: list = []  
+    state = None
+    choice = None
  
     def _invoke() -> str:
-        nonlocal usage_cb, final_msgs
-        with get_usage_metadata_callback() as cb: # callback to collect token usage 
+        nonlocal usage_cb, final_msgs, state, choice
+        with get_usage_metadata_callback() as cb: # callback to collect token usage (judge + agent)
             usage_cb = cb
+            # Model routing: a quick judge call decides easy (small model) or hard (bigger model)
+            choice = choose_model(req.question, req.history)
+            agent, state = build_agent(model=choice.model)
             last = {"messages": messages} # {role: "user", content: req.question}
             try:
                 #execute agent.wait for final result with recurssion limit
@@ -93,12 +97,15 @@ async def ask(req: AskRequest) -> AskResponse:
         logger.exception("Agent invoke failed")
         raise HTTPException(status_code=500, detail=f"Agent failed: {e}")
  
-    tokens = sum_token_usage(usage_cb.usage_metadata if usage_cb else {})
-    tokens["cost_usd"] = estimate_cost(tokens)
+    usage_by_model = usage_cb.usage_metadata if usage_cb else {}
+    tokens = sum_token_usage(usage_by_model)
+    tokens["cost_usd"] = estimate_cost(tokens, usage_by_model)
+    route = {"model": choice.model, "difficulty": choice.difficulty, "judge_reply": choice.judge_reply}
+    logger.info("Model routing: %s -> %s", choice.difficulty, choice.model)
     qid = log_question(req.question, answer, state.sources, state.tool_calls_made, time.time() - started,
-                       tokens, extra=token_breakdown(final_msgs))
+                       tokens, extra={**token_breakdown(final_msgs), **route})
     return AskResponse(answer=answer, sources=state.sources, tool_calls=state.tool_calls_made,
-                       question_id=qid, **tokens)
+                       question_id=qid, model=choice.model, difficulty=choice.difficulty, **tokens)
 
  
  

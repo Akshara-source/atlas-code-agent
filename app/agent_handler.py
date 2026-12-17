@@ -63,15 +63,37 @@ def log_feedback(question_id: str, helpful: bool, comment: str) -> None:
         f.write(json.dumps({"feedback_for": question_id, "helpful": helpful, "comment": comment},
                            ensure_ascii=False) + "\n")
 
-def estimate_cost(t: Dict[str, int]) -> float:
-    """USD for one question. Prices per 1M tokens come from .env"""
-    p_in = float(os.getenv("PRICE_INPUT_PER_M", "0"))
-    p_cached = float(os.getenv("PRICE_CACHED_PER_M", "0"))
-    p_out = float(os.getenv("PRICE_OUTPUT_PER_M", "0"))
-    uncached = t["input_tokens"] - t["cached_tokens"]   # OpenAI's input_tokens already includes cached
-    return round((uncached * p_in + t["cached_tokens"] * p_cached + t["output_tokens"] * p_out) / 1_000_000, 5)
+# USD per 1M tokens: (input, cached input, output). Used when a question touches several models.
+MODEL_PRICES = {
+    "claude-haiku-5-5": (0.10, 0.01, 0.50),
+    "claude-sonnet-5-5": (2.00, 0.10, 10.00),
+    "claude-opus-5-5": (4.00, 0.20, 20.00),
+}
+
+
+def _env_prices() -> tuple:
+    return (float(os.getenv("PRICE_INPUT_PER_M", "0")), float(os.getenv("PRICE_CACHED_PER_M", "0")),
+            float(os.getenv("PRICE_OUTPUT_PER_M", "0")))
+
+
+def _cost(t: Dict[str, int], prices: tuple) -> float:
+    p_in, p_cached, p_out = prices
+    uncached = t["input_tokens"] - t["cached_tokens"]   # input_tokens already includes cached tokens
+    return (uncached * p_in + t["cached_tokens"] * p_cached + t["output_tokens"] * p_out) / 1_000_000
+
+
+def estimate_cost(t: Dict[str, int], usage_by_model: Optional[Dict[str, Any]] = None) -> float:
+    """USD for one question. Known Claude models use MODEL_PRICES; any other model uses the
+    PRICE_*_PER_M values from .env. Cache writes are counted as normal input (a small undercount)."""
+    if not usage_by_model:
+        return round(_cost(t, _env_prices()), 5)
+    total = 0.0
+    for model_name, usage in usage_by_model.items():
+        prices = next((p for name, p in MODEL_PRICES.items() if name in model_name), _env_prices())
+        total += _cost(sum_token_usage({model_name: usage}), prices)
+    return round(total, 5)
  
- 
+
 def token_breakdown(messages: list) -> Dict[str, Any]:
     
     return {

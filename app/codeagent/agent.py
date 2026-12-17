@@ -14,6 +14,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from langchain.tools import tool
  
 from app import code_access
+from app.codeagent.model_router import resolve_model_id
  
 load_dotenv()
  
@@ -48,9 +49,7 @@ class ToolSessionState:
  
  
 def build_agent(model: Optional[str] = None):
-    model_id = model or os.getenv("LLM_MODEL", "openai:gpt-5-mini")
-    if ":" not in model_id:
-        model_id = f"openai:{model_id}"
+    model_id = resolve_model_id(model or os.getenv("LLM_MODEL"))
  
     state = ToolSessionState(model_id=model_id)
  

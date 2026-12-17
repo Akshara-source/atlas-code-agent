@@ -39,6 +39,8 @@ The main ones in `.env`:
 
 - `MAX_TOOL_CALLS` – most tool calls allowed per question.
 - `RECURSION_LIMIT` – hard stop on agent steps, how many steps agent can take before langgraph stops, if its 40 langgraph stop execution at 40 and LLM answer with collected information.
+- `MODEL_ROUTING` – when `on`, one quick Claude Haiku call (`JUDGE_MODEL`) rates each question easy or hard. Easy questions go to `EASY_MODEL` (Haiku 5.5), hard ones to `HARD_MODEL` (Sonnet 5.5). If the judge fails or is unsure, the hard model is used. When `off`, every question uses `LLM_MODEL`. The chosen model is logged and returned by `/ask`.
+- Models: the agent runs only on Anthropic Claude (`ANTHROPIC_API_KEY`). Model names can be written as `claude-haiku-5-5` or `anthropic:claude-haiku-5-5`; any other provider or model name is refused with a clear error. Default: `anthropic:claude-haiku-5-5`.
 - `REASONING_EFFORT` – how much the model thinks (low, medium, high).
 - `SYSTEM_PROMPT_FILE` – the instructions the agent follows.
 
